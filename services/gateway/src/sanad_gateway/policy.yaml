@@ -1,0 +1,18 @@
+# What each agent may do. Reviewed and versioned like code: changing an agent's reach is a pull request.
+#
+# effect:
+#   allow             run it now
+#   require_approval  hold it until an owner or approver decides
+#   deny              never run it
+# recipient_from: the argument `to` must equal this value from the caller's trusted context.
+agents:
+  invoice-reviewer:
+    daily_budget_usd: 5.00
+    models: [claude-opus-5-6, claude-sonnet-5-6] # tried in order
+    tools:
+      send_email:
+        effect: require_approval
+        recipient_from: supplier_email
+      issue_payment:
+        effect: deny
+        reason: Agents may not move money.
