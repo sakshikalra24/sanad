@@ -18,7 +18,7 @@ printf 'DATABASE_URL=%s\n' "$(url identity_app)" > $o/secrets/identity.env
 printf 'DATABASE_URL=%s\nAGENT_KEYS={"invoice-reviewer":"%s"}\n' "$(url gateway_app)" "$AGENT_KEY_SHA256" > $o/secrets/gateway.env
 printf 'DATABASE_URL=%s\nAGENT_KEY=%s\n' "$(url review_app)" "$AGENT_KEY" > $o/secrets/review.env
 
-kind get clusters | grep -qx sanad || kind create cluster --name sanad --wait 120s
+grep -qx sanad <<<"$(kind get clusters 2>/dev/null)" || kind create cluster --name sanad --wait 120s
 # Only the images built here. The cluster pulls the public ones itself.
 kind load docker-image --name sanad sanad/{identity,gateway,review,web}:latest
 deploy/k8s/apply.sh local

@@ -1,0 +1,150 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Sanad on one small server, for the AWS Free plan. The full design is in infra/.
+
+Parameters:
+  Commit: { Type: String, AllowedPattern: "[0-9a-f]{40}" }
+  Repository: { Type: String }
+  CloudFrontPrefixList: { Type: String, Description: "Lets only CloudFront reach the server" }
+  Image:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id
+
+Resources:
+  # S3 upload -> Lambda -> SQS, exactly as in the full design.
+  Uploads:
+    Type: AWS::S3::Bucket
+    DependsOn: UploadsMayInvoke
+    Properties:
+      BucketName: !Sub sanad-uploads-${AWS::AccountId}-${AWS::Region}
+      PublicAccessBlockConfiguration:
+        { BlockPublicAcls: true, BlockPublicPolicy: true, IgnorePublicAcls: true, RestrictPublicBuckets: true }
+      LifecycleConfiguration: { Rules: [{ Status: Enabled, ExpirationInDays: 30 }] }
+      NotificationConfiguration:
+        LambdaConfigurations: [{ Event: "s3:ObjectCreated:*", Function: !GetAtt Ingest.Arn }]
+
+  DeadJobs:
+    Type: AWS::SQS::Queue
+    Properties: { MessageRetentionPeriod: 1209600 }
+  Jobs:
+    Type: AWS::SQS::Queue
+    Properties:
+      VisibilityTimeout: 900
+      RedrivePolicy: { deadLetterTargetArn: !GetAtt DeadJobs.Arn, maxReceiveCount: 3 }
+
+  Ingest:
+    Type: AWS::Lambda::Function
+    Properties:
+      Runtime: python3.13
+      Handler: index.handler
+      Timeout: 30
+      MemorySize: 256
+      Role: !GetAtt IngestRole.Arn
+      LoggingConfig: { LogGroup: !Ref IngestLogs }
+      Environment: { Variables: { JOBS_QUEUE_URL: !Ref Jobs } }
+      Code: { ZipFile: "@@INGEST@@" } # sanad.sh puts lambdas/ingest/handler.py here
+  IngestLogs:
+    Type: AWS::Logs::LogGroup
+    Properties: { RetentionInDays: 7 }
+  UploadsMayInvoke:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref Ingest
+      Principal: s3.amazonaws.com
+      SourceAccount: !Ref AWS::AccountId
+      SourceArn: !Sub arn:${AWS::Partition}:s3:::sanad-uploads-${AWS::AccountId}-${AWS::Region}
+  IngestRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Statement: [{ Effect: Allow, Action: "sts:AssumeRole", Principal: { Service: lambda.amazonaws.com } }]
+      Policies:
+        - PolicyName: ingest
+          PolicyDocument:
+            Statement:
+              - { Effect: Allow, Action: "s3:GetObject", Resource: !Sub "arn:${AWS::Partition}:s3:::sanad-uploads-${AWS::AccountId}-${AWS::Region}/*" }
+              - { Effect: Allow, Action: "sqs:SendMessage", Resource: !GetAtt Jobs.Arn }
+              - { Effect: Allow, Action: ["logs:CreateLogStream", "logs:PutLogEvents"], Resource: !GetAtt IngestLogs.Arn }
+
+  # One server runs the services and Postgres in Docker.
+  ServerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Statement: [{ Effect: Allow, Action: "sts:AssumeRole", Principal: { Service: ec2.amazonaws.com } }]
+      # A terminal through Session Manager, so there is no SSH key and no open SSH port.
+      ManagedPolicyArns: [!Sub "arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore"]
+      Policies:
+        - PolicyName: review
+          PolicyDocument:
+            Statement:
+              - { Effect: Allow, Action: ["s3:GetObject", "s3:PutObject"], Resource: !Sub "${Uploads.Arn}/*" }
+              - { Effect: Allow, Action: ["sqs:ReceiveMessage", "sqs:DeleteMessage"], Resource: !GetAtt Jobs.Arn }
+  ServerProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties: { Roles: [!Ref ServerRole] }
+  Firewall:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Sanad, reachable only through CloudFront
+      SecurityGroupIngress:
+        - { IpProtocol: tcp, FromPort: 80, ToPort: 80, SourcePrefixListId: !Ref CloudFrontPrefixList, Description: CloudFront }
+  Server:
+    Type: AWS::EC2::Instance
+    Properties:
+      ImageId: !Ref Image
+      InstanceType: t3.small
+      # "standard" cannot run up extra CPU charges; the t3 default, "unlimited", can.
+      CreditSpecification: { CPUCredits: standard }
+      IamInstanceProfile: !Ref ServerProfile
+      SecurityGroupIds: [!GetAtt Firewall.GroupId]
+      # Two hops, because the containers read the role's credentials through Docker's network.
+      MetadataOptions: { HttpTokens: required, HttpPutResponseHopLimit: 2 }
+      BlockDeviceMappings:
+        - { DeviceName: /dev/sda1, Ebs: { VolumeSize: 20, VolumeType: gp3, Encrypted: true, DeleteOnTermination: true } }
+      Tags: [{ Key: Name, Value: sanad }]
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          set -euxo pipefail
+          fallocate -l 3G /swap && chmod 600 /swap && mkswap /swap && swapon /swap
+          echo '/swap none swap sw 0 0' >> /etc/fstab
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y git docker.io docker-compose-v2 docker-buildx
+          git clone https://github.com/${Repository} /opt/sanad
+          cd /opt/sanad
+          git checkout ${Commit}
+          ./scripts/dev-env.sh
+          cat >> .env <<EOF
+          COMPOSE_FILE=compose.yaml:deploy/free/compose.yaml
+          AWS_REGION=${AWS::Region}
+          UPLOADS_BUCKET=${Uploads}
+          JOBS_QUEUE_URL=${Jobs}
+          EOF
+          # One image at a time: building all four at once needs more memory than this server has.
+          for s in identity gateway review web; do docker compose build $s; done
+          docker compose up -d --wait
+
+  # Gives the site HTTPS and an address without buying a domain.
+  Site:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        HttpVersion: http2
+        PriceClass: PriceClass_All
+        Origins:
+          - Id: server
+            DomainName: !GetAtt Server.PublicDnsName
+            CustomOriginConfig: { OriginProtocolPolicy: http-only, OriginReadTimeout: 60 }
+        DefaultCacheBehavior:
+          TargetOriginId: server
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
+          CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad # AWS managed: no caching
+          OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac # AWS managed: forward all but Host
+
+Outputs:
+  Url: { Value: !Sub "https://${Site.DomainName}" }
+  Bucket: { Value: !Ref Uploads }
+  Server: { Value: !Ref Server }

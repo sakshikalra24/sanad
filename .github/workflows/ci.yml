@@ -105,6 +105,15 @@ jobs:
       - run: terraform init -backend=false
       - run: terraform validate
 
+  free-plan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: pipx run cfn-lint==1.64.0 -r us-east-1 -t deploy/free/template.yaml
+      - run: shellcheck deploy/free/sanad.sh deploy/k8s/*.sh
+      - run: ./scripts/dev-env.sh && docker compose -f compose.yaml -f deploy/free/compose.yaml config --quiet
+        env: { AWS_REGION: us-east-1, UPLOADS_BUCKET: bucket, JOBS_QUEUE_URL: "https://queue" }
+
   # Off until the AWS environment exists: set the repository variable DEPLOY_ENABLED to "true".
   deploy:
     needs: [python, web, system, kubernetes, terraform]

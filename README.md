@@ -84,4 +84,4 @@ Read these with care. The offline rows test the pipeline (retrieval, arithmetic,
 - Sign-in has no rate limit, password reset or multi-factor step.
 - It is not an accredited UAE e-invoicing product.
 
-More: [design decisions](docs/decisions.md) and [deploying to AWS](docs/deploy.md).
+More: [design decisions](docs/decisions.md), [deploying to AWS](docs/deploy.md) and [running a demo on the AWS Free plan](docs/deploy-free.md).

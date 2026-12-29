@@ -1,0 +1,25 @@
+# Used with ../../compose.yaml on the free-plan server: real S3, Lambda and SQS replace the local
+# stand-ins. Containers get AWS credentials from the server's role, so none are stored.
+x-aws: &aws
+  AWS_ENDPOINT_URL: !reset null
+  AWS_ACCESS_KEY_ID: !reset null
+  AWS_SECRET_ACCESS_KEY: !reset null
+  AWS_DEFAULT_REGION: ${AWS_REGION}
+  UPLOADS_BUCKET: ${UPLOADS_BUCKET}
+  JOBS_QUEUE_URL: ${JOBS_QUEUE_URL}
+
+services:
+  aws: !reset null
+  aws-init: !reset null
+  ingest: !reset null
+
+  db: { restart: unless-stopped }
+  identity: { restart: unless-stopped, environment: { COOKIE_SECURE: "true" } }
+  gateway: { restart: unless-stopped }
+  review:
+    restart: unless-stopped
+    environment: *aws
+    depends_on: !override
+      migrate-review: { condition: service_completed_successfully }
+  worker: { restart: unless-stopped, environment: *aws }
+  web: { restart: unless-stopped, ports: !override ["80:8080"] }
