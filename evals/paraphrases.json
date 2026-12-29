@@ -1,0 +1,13 @@
+{
+  "contract": "contract-consulting.txt",
+  "invoices": [
+    {"lines": [["Principal advisor, daily fee (senior level)", 10, 3900]], "findings": {"overcharge": 4000}},
+    {"lines": [["PMO support, hourly", 20, 450]], "findings": {}},
+    {"lines": [["Workshop for client staff at HQ", 2, 7000]], "findings": {"overcharge": 2000}},
+    {"lines": [["Taxi, Dubai to Abu Dhabi", 1, 350]], "findings": {"not_in_contract": 350}}
+  ],
+  "questions": [
+    {"ask": "Can we hold back money if we think the bill is wrong?", "clause": "4.3"},
+    {"ask": "Could they raise their prices next year?", "clause": "2.6"}
+  ]
+}
