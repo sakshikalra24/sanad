@@ -1,0 +1,15 @@
+MARJAN CONSULTING FZ-LLC
+TAX INVOICE
+
+Invoice number: MC-2026-0109
+Invoice date: 2026-10-31
+Currency: AED
+Bill to: Falcon Trading LLC
+
+Description | Quantity | Unit price | Amount
+Senior consultant days | 22 | 3,500.00 | 77,000.00
+Application support, monthly fee | 1 | 12,000.00 | 12,000.00
+
+Subtotal: 89,000.00
+VAT (5%): 4,450.00
+Total: 93,450.00

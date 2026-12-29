@@ -1,0 +1,30 @@
+MASTER SERVICES AGREEMENT
+
+between Falcon Trading LLC ("the Client") and Marjan Consulting FZ-LLC ("the Supplier")
+
+1. Services
+1.1 The Supplier shall provide technology consulting and support services to the Client as requested in writing.
+1.2 The Supplier must follow the Client's safety and access instructions when working on the Client's premises.
+
+2. Fees
+2.1 Senior consultant days are charged at AED 3,500 per day.
+2.2 Junior consultant days are charged at AED 1,800 per day.
+2.3 Project management hours are charged at AED 450 per hour.
+2.4 Application support is charged at a fixed monthly fee of AED 12,000 per month.
+2.5 On-site training sessions are charged at AED 6,000 per session, including materials.
+2.6 The rates in this section are fixed for the term of this Agreement and may be changed only by written amendment signed by both parties.
+
+3. Expenses
+3.1 Travel within the United Arab Emirates is included in the fees. No other expenses may be charged without the Client's prior written consent.
+
+4. Invoicing and payment
+4.1 The Supplier shall invoice monthly in arrears and show the quantity and rate for each item.
+4.2 Payment is due within 30 days of receipt of a correct invoice.
+4.3 The Client may withhold any amount it disputes in good faith until the dispute is settled.
+
+5. Term and termination
+5.1 This Agreement runs for 24 months from 1 March 2026.
+5.2 Either party may end this Agreement by giving 60 days' written notice.
+
+6. Governing law
+6.1 This Agreement is governed by the laws of the Emirate of Abu Dhabi.
