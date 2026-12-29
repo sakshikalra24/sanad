@@ -1,0 +1,42 @@
+# Applied once by the person who ran Terraform (docs/deploy.md). Lets the deploy role create the
+# namespace and manage the custom resources that EKS's namespace-admin policy does not cover.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: sanad-namespace
+rules:
+  - { apiGroups: [""], resources: [namespaces], verbs: [create] }
+  - { apiGroups: [""], resources: [namespaces], resourceNames: [sanad], verbs: [get, patch, update] }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: sanad-namespace
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: sanad-namespace }
+subjects: [{ kind: Group, name: sanad-deployers, apiGroup: rbac.authorization.k8s.io }]
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: sanad
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: deploy-extensions
+  namespace: sanad
+rules:
+  - apiGroups: [external-secrets.io]
+    resources: [externalsecrets, secretstores]
+    verbs: [get, list, watch, create, patch, update, delete]
+  - apiGroups: [keda.sh]
+    resources: [scaledobjects]
+    verbs: [get, list, watch, create, patch, update, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: deploy-extensions
+  namespace: sanad
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: deploy-extensions }
+subjects: [{ kind: Group, name: sanad-deployers, apiGroup: rbac.authorization.k8s.io }]
