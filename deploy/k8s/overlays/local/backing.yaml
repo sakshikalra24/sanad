@@ -18,6 +18,10 @@ spec:
             - { name: POSTGRES_DB, value: sanad }
             - name: POSTGRES_PASSWORD
               valueFrom: { secretKeyRef: { name: admin, key: POSTGRES_PASSWORD } }
+          # Over TCP: while Postgres sets itself up it listens only on its local socket.
+          readinessProbe:
+            exec: { command: [pg_isready, -h, 127.0.0.1, -U, postgres, -d, sanad] }
+            periodSeconds: 2
           securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
 ---
 apiVersion: v1
@@ -94,6 +98,7 @@ spec:
       initContainers:
         - name: init
           image: sanad/review
+          imagePullPolicy: IfNotPresent
           command: [python, /local/aws_local.py, init]
           envFrom: [{ configMapRef: { name: settings } }]
           securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }

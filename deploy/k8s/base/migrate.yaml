@@ -4,7 +4,7 @@ apiVersion: batch/v1
 kind: Job
 metadata:
   name: migrate
-  labels: { sanad/phase: setup }
+  labels: { sanad/phase: migrate }
 spec:
   backoffLimit: 3
   activeDeadlineSeconds: 600

@@ -43,15 +43,15 @@ patches:
     patch: |
       - op: add
         path: /spec/template/spec/containers/0/imagePullPolicy
-        value: Never
+        value: IfNotPresent
   - target: { kind: Job }
     patch: |
       - op: add
         path: /spec/template/spec/containers/0/imagePullPolicy
-        value: Never
+        value: IfNotPresent
       - op: add
         path: /spec/template/spec/containers/1/imagePullPolicy
-        value: Never
+        value: IfNotPresent
       - op: add
         path: /spec/template/spec/containers/2/imagePullPolicy
-        value: Never
+        value: IfNotPresent
