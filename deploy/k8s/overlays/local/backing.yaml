@@ -1,0 +1,111 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: db
+  labels: { sanad/phase: setup }
+spec:
+  selector:
+    matchLabels: { app: db }
+  template:
+    metadata:
+      labels: { app: db }
+    spec:
+      securityContext: { runAsNonRoot: true, runAsUser: 999, fsGroup: 999, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: db
+          image: pgvector/pgvector:pg17
+          env:
+            - { name: POSTGRES_DB, value: sanad }
+            - name: POSTGRES_PASSWORD
+              valueFrom: { secretKeyRef: { name: admin, key: POSTGRES_PASSWORD } }
+          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: db
+  labels: { sanad/phase: setup }
+spec:
+  selector: { app: db }
+  ports: [{ port: 5432 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: db
+  labels: { sanad/phase: setup }
+spec:
+  podSelector:
+    matchLabels: { app: db }
+  ingress:
+    - ports: [{ port: 5432 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: aws
+  labels: { sanad/phase: setup }
+spec:
+  selector:
+    matchLabels: { app: aws }
+  template:
+    metadata:
+      labels: { app: aws }
+    spec:
+      securityContext: { runAsNonRoot: true, runAsUser: 1000, fsGroup: 1000, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: aws
+          image: motoserver/moto:5.1.22
+          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: aws
+  labels: { sanad/phase: setup }
+spec:
+  selector: { app: aws }
+  ports: [{ port: 5000 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: aws
+  labels: { sanad/phase: setup }
+spec:
+  podSelector:
+    matchLabels: { app: aws }
+  ingress:
+    - ports: [{ port: 5000 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ingest
+  labels: { sanad/phase: setup }
+spec:
+  selector:
+    matchLabels: { app: ingest }
+  template:
+    metadata:
+      labels: { app: ingest }
+    spec:
+      securityContext: { runAsNonRoot: true, runAsUser: 10001, fsGroup: 10001, seccompProfile: { type: RuntimeDefault } }
+      initContainers:
+        - name: init
+          image: sanad/review
+          command: [python, /local/aws_local.py, init]
+          envFrom: [{ configMapRef: { name: settings } }]
+          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+          volumeMounts: [{ name: local, mountPath: /local }]
+      containers:
+        - name: ingest
+          image: sanad/review
+          command: [python, /local/aws_local.py, ingest]
+          env: [{ name: PYTHONPATH, value: /local }]
+          envFrom: [{ configMapRef: { name: settings } }]
+          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+          volumeMounts: [{ name: local, mountPath: /local }]
+      volumes:
+        - name: local
+          configMap: { name: local }

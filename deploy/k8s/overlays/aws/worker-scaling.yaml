@@ -1,0 +1,18 @@
+# One worker per five waiting documents, and none when the queue is empty.
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: worker
+  labels: { sanad/phase: app }
+spec:
+  scaleTargetRef: { name: worker }
+  minReplicaCount: 0
+  maxReplicaCount: 20
+  cooldownPeriod: 300
+  triggers:
+    - type: aws-sqs-queue
+      metadata:
+        queueURL: replaced
+        awsRegion: replaced
+        queueLength: "5"
+        identityOwner: operator

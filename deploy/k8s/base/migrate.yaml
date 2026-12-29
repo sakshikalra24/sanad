@@ -1,0 +1,66 @@
+# Runs before each rollout (see deploy/k8s/apply.sh). The only pod that holds the database owner's
+# credentials.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: migrate
+  labels: { sanad/phase: setup }
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 600
+  template:
+    metadata:
+      labels: { app: migrate }
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: identity
+          image: sanad/identity
+          command: [python, -m, sanad_common.migrate, identity, /app/migrations]
+          env:
+            - name: ADMIN_DATABASE_URL
+              valueFrom: { secretKeyRef: { name: admin, key: ADMIN_DATABASE_URL } }
+            - name: DATABASE_URL
+              valueFrom: { secretKeyRef: { name: identity, key: DATABASE_URL } }
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+        - name: gateway
+          image: sanad/gateway
+          command: [python, -m, sanad_common.migrate, gateway, /app/migrations]
+          env:
+            - name: ADMIN_DATABASE_URL
+              valueFrom: { secretKeyRef: { name: admin, key: ADMIN_DATABASE_URL } }
+            - name: DATABASE_URL
+              valueFrom: { secretKeyRef: { name: gateway, key: DATABASE_URL } }
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+        - name: review
+          image: sanad/review
+          command: [python, -m, sanad_common.migrate, review, /app/migrations]
+          env:
+            - name: ADMIN_DATABASE_URL
+              valueFrom: { secretKeyRef: { name: admin, key: ADMIN_DATABASE_URL } }
+            - name: DATABASE_URL
+              valueFrom: { secretKeyRef: { name: review, key: DATABASE_URL } }
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }

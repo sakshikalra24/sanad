@@ -1,0 +1,20 @@
+# aws.env holds names from `terraform output`; the deploy workflow writes it and sets the image tags.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: sanad
+resources: [../../base, secrets.yaml, ingress.yaml, worker-scaling.yaml]
+configMapGenerator:
+  - name: settings
+    behavior: merge
+    envs: [aws.env]
+replacements:
+  - source: { kind: ConfigMap, name: settings, fieldPath: data.JOBS_QUEUE_URL }
+    targets:
+      - select: { kind: ScaledObject }
+        fieldPaths: ["spec.triggers.0.metadata.queueURL"]
+  - source: { kind: ConfigMap, name: settings, fieldPath: data.AWS_REGION }
+    targets:
+      - select: { kind: ScaledObject }
+        fieldPaths: ["spec.triggers.0.metadata.awsRegion"]
+      - select: { kind: SecretStore }
+        fieldPaths: [spec.provider.aws.region]

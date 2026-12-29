@@ -1,0 +1,20 @@
+# The gateway's /internal routes are not listed, so agents' endpoints stay inside the cluster.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: sanad
+  labels: { sanad/phase: app }
+  annotations:
+    alb.ingress.kubernetes.io/scheme: internet-facing
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/healthcheck-path: /healthz
+    alb.ingress.kubernetes.io/load-balancer-attributes: idle_timeout.timeout_seconds=120
+spec:
+  ingressClassName: alb
+  rules:
+    - http:
+        paths:
+          - { path: /api/identity, pathType: Prefix, backend: { service: { name: identity, port: { number: 8000 } } } }
+          - { path: /api/gateway, pathType: Prefix, backend: { service: { name: gateway, port: { number: 8000 } } } }
+          - { path: /api/review, pathType: Prefix, backend: { service: { name: review, port: { number: 8000 } } } }
+          - { path: /, pathType: Prefix, backend: { service: { name: web, port: { number: 8080 } } } }

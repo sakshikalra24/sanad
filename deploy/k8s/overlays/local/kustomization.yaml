@@ -1,0 +1,57 @@
+# For kind: Postgres and Moto stand in for RDS, S3 and SQS. See scripts/kind.sh.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: sanad
+resources: [../../base, backing.yaml]
+configMapGenerator:
+  - name: local
+    files: [aws_local.py, handler.py]
+  - name: api-routes
+    files: [api.locations]
+secretGenerator:
+  - { name: admin, envs: [secrets/admin.env] }
+  - { name: identity, envs: [secrets/identity.env], files: [JWT_PUBLIC_KEY=secrets/jwt.pub, JWT_PRIVATE_KEY=secrets/jwt.key] }
+  - { name: gateway, envs: [secrets/gateway.env], files: [JWT_PUBLIC_KEY=secrets/jwt.pub] }
+  - { name: review, envs: [secrets/review.env], files: [JWT_PUBLIC_KEY=secrets/jwt.pub] }
+generatorOptions:
+  disableNameSuffixHash: true
+  labels: { sanad/phase: setup }
+patches:
+  - patch: |
+      apiVersion: v1
+      kind: ConfigMap
+      metadata: { name: settings }
+      data:
+        MODEL_PROVIDER: scripted
+        EMBEDDING_PROVIDER: hash
+        COOKIE_SECURE: "false"
+        AWS_ENDPOINT_URL: http://aws:5000
+        AWS_DEFAULT_REGION: us-east-1
+        AWS_ACCESS_KEY_ID: local
+        AWS_SECRET_ACCESS_KEY: local
+        UPLOADS_BUCKET: sanad-uploads
+        JOBS_QUEUE_URL: http://aws:5000/123456789012/sanad-jobs
+  - target: { kind: Deployment, name: web }
+    patch: |
+      - op: add
+        path: /spec/template/spec/containers/0/volumeMounts/-
+        value: { name: routes, mountPath: /etc/nginx/conf.d/api.locations, subPath: api.locations }
+      - op: add
+        path: /spec/template/spec/volumes/-
+        value: { name: routes, configMap: { name: api-routes } }
+  - target: { kind: Deployment }
+    patch: |
+      - op: add
+        path: /spec/template/spec/containers/0/imagePullPolicy
+        value: Never
+  - target: { kind: Job }
+    patch: |
+      - op: add
+        path: /spec/template/spec/containers/0/imagePullPolicy
+        value: Never
+      - op: add
+        path: /spec/template/spec/containers/1/imagePullPolicy
+        value: Never
+      - op: add
+        path: /spec/template/spec/containers/2/imagePullPolicy
+        value: Never

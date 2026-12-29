@@ -1,0 +1,63 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: review
+  labels: { app: review, sanad/phase: app }
+spec:
+  selector:
+    matchLabels: { app: review }
+  strategy:
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+  template:
+    metadata:
+      labels: { app: review }
+    spec:
+      serviceAccountName: review
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile: { type: RuntimeDefault }
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels: { app: review }
+      containers:
+        - name: review
+          image: sanad/review
+          ports: [{ containerPort: 8000 }]
+          envFrom:
+            - configMapRef: { name: settings }
+            - secretRef: { name: review }
+          readinessProbe:
+            httpGet: { path: /healthz/ready, port: 8000 }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /healthz, port: 8000 }
+            initialDelaySeconds: 10
+          lifecycle:
+            preStop: # Let the load balancer stop sending requests first.
+              sleep: { seconds: 5 }
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { memory: 512Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: review
+  labels: { sanad/phase: app }
+spec:
+  selector: { app: review }
+  ports: [{ port: 8000, targetPort: 8000 }]

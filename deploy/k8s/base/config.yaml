@@ -1,0 +1,22 @@
+# Overlays add AWS names. Secrets arrive separately: External Secrets on AWS, a generator locally.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: settings
+  labels: { sanad/phase: setup }
+data:
+  GATEWAY_URL: http://gateway:8000
+  MODEL_PROVIDER: anthropic
+  EMBEDDING_PROVIDER: bedrock
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: gateway
+  labels: { sanad/phase: setup }
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: review
+  labels: { sanad/phase: setup }

@@ -1,0 +1,51 @@
+# Same image as review, scaled on its own by queue length.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker
+  labels: { app: worker, sanad/phase: app }
+spec:
+  selector:
+    matchLabels: { app: worker }
+  strategy:
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+  template:
+    metadata:
+      labels: { app: worker }
+    spec:
+      serviceAccountName: review
+      terminationGracePeriodSeconds: 300
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile: { type: RuntimeDefault }
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels: { app: worker }
+      containers:
+        - name: worker
+          image: sanad/review
+          command: [python, -m, sanad_review.worker]
+          envFrom:
+            - configMapRef: { name: settings }
+            - secretRef: { name: review }
+          livenessProbe: # The worker touches this file each time it asks for work.
+            exec:
+              command: [python, -c, "import os, time; assert time.time() - os.stat('/tmp/worker-alive').st_mtime < 900"]
+            initialDelaySeconds: 60
+            periodSeconds: 60
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { memory: 768Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: tmp
+          emptyDir: {}
