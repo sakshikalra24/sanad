@@ -83,7 +83,6 @@ jobs:
         run: |
           ./scripts/dev-env.sh
           docker compose build
-          docker compose pull --quiet db aws
           ./scripts/kind.sh
       - name: Run the evaluation against it
         run: |
@@ -93,6 +92,7 @@ jobs:
       - if: failure()
         run: |
           kubectl -n sanad get pods,events
+          kubectl -n sanad describe pods | tail -150
           for d in $(kubectl -n sanad get deploy -o name); do kubectl -n sanad logs "$d" --tail 50; done
 
   terraform:

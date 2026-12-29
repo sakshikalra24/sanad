@@ -19,6 +19,7 @@ printf 'DATABASE_URL=%s\nAGENT_KEYS={"invoice-reviewer":"%s"}\n' "$(url gateway_
 printf 'DATABASE_URL=%s\nAGENT_KEY=%s\n' "$(url review_app)" "$AGENT_KEY" > $o/secrets/review.env
 
 kind get clusters | grep -qx sanad || kind create cluster --name sanad --wait 120s
-kind load docker-image --name sanad sanad/{identity,gateway,review,web}:latest pgvector/pgvector:pg17 motoserver/moto:5.1.22
+# Only the images built here. The cluster pulls the public ones itself.
+kind load docker-image --name sanad sanad/{identity,gateway,review,web}:latest
 deploy/k8s/apply.sh local
 echo "Open it with: kubectl -n sanad port-forward svc/web 8080"
