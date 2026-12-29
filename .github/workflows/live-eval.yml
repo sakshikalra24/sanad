@@ -1,0 +1,21 @@
+# Scores the real model, paraphrased wording included. Run by hand because every run costs money.
+name: Live model evaluation
+on: workflow_dispatch
+permissions: { contents: read }
+
+jobs:
+  evaluate:
+    runs-on: ubuntu-latest
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      MODEL_PROVIDER: anthropic
+    steps:
+      - uses: actions/checkout@v7
+      - run: test -n "$ANTHROPIC_API_KEY" || { echo "Add the ANTHROPIC_API_KEY repository secret first."; exit 1; }
+      - run: ./scripts/dev-env.sh
+      - run: docker compose up --build --wait --wait-timeout 300
+      - run: python3 evals/run.py evals/cases.json --min-precision 0.9 --min-recall 0.9 --report cases.md
+      - if: always()
+        run: python3 evals/run.py evals/paraphrases.json --report paraphrases.md
+      - if: always()
+        run: cat cases.md paraphrases.md >> "$GITHUB_STEP_SUMMARY"

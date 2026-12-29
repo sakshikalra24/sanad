@@ -1,0 +1,159 @@
+name: CI
+on:
+  push: { branches: [main] }
+  pull_request:
+
+permissions: { contents: read }
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        path: [services/identity, services/gateway, services/review, lambdas]
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env: { POSTGRES_PASSWORD: postgres }
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 2s --health-retries 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: uv sync --frozen
+      - run: uv run ruff check . && uv run ruff format --check .
+      - run: uv run pytest ${{ matrix.path }}
+
+  web:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: web } }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm, cache-dependency-path: web/package-lock.json }
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+
+  # The whole system in Docker: detection quality, then a person's journey in a real browser.
+  system:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm, cache-dependency-path: web/package-lock.json }
+      - run: ./scripts/dev-env.sh
+      - run: docker compose build
+      - run: docker compose up --wait --wait-timeout 120
+      - name: Detection and prompt-injection evaluation
+        run: python3 evals/run.py evals/cases.json --min-precision 1 --min-recall 1 --min-answers 1 --report report.md
+      - if: always()
+        run: cat report.md >> "$GITHUB_STEP_SUMMARY" || true
+      - name: Browser tests
+        working-directory: web
+        run: npm ci && npx playwright install --with-deps chromium && npm run e2e
+      - if: failure()
+        run: docker compose logs --tail 200
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with: { name: playwright-report, path: web/playwright-report }
+
+  kubernetes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Validate the AWS manifests
+        env:
+          AWS_REGION: us-east-1
+          UPLOADS_BUCKET: bucket
+          JOBS_QUEUE_URL: https://queue
+          ECR_REGISTRY: registry
+          IMAGE_TAG: tag
+          CERTIFICATE_ARN: arn:certificate
+        run: |
+          curl -fsSL https://github.com/yannh/kubeconform/releases/download/v0.7.0/kubeconform-linux-amd64.tar.gz | tar xz kubeconform
+          deploy/k8s/configure-aws.sh
+          kubectl kustomize deploy/k8s/overlays/aws | ./kubeconform -strict -summary -ignore-missing-schemas
+      - name: Deploy to a real cluster
+        run: |
+          ./scripts/dev-env.sh
+          docker compose build
+          docker compose pull --quiet db aws
+          ./scripts/kind.sh
+      - name: Run the evaluation against it
+        run: |
+          kubectl -n sanad port-forward svc/web 8080 &
+          sleep 3
+          python3 evals/run.py evals/cases.json --min-precision 1 --min-recall 1 --min-answers 1
+      - if: failure()
+        run: |
+          kubectl -n sanad get pods,events
+          for d in $(kubectl -n sanad get deploy -o name); do kubectl -n sanad logs "$d" --tail 50; done
+
+  terraform:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: infra } }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: hashicorp/setup-terraform@v4
+      - run: terraform fmt -check -recursive
+      - run: terraform init -backend=false
+      - run: terraform validate
+
+  # Off until the AWS environment exists: set the repository variable DEPLOY_ENABLED to "true".
+  deploy:
+    needs: [python, web, system, kubernetes, terraform]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push' && vars.DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    environment: production
+    permissions: { contents: read, id-token: write }
+    concurrency: { group: production }
+    env:
+      IMAGE_TAG: ${{ github.sha }}
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      ECR_REGISTRY: ${{ vars.ECR_REGISTRY }}
+      UPLOADS_BUCKET: ${{ vars.UPLOADS_BUCKET }}
+      JOBS_QUEUE_URL: ${{ vars.JOBS_QUEUE_URL }}
+      CERTIFICATE_ARN: ${{ vars.CERTIFICATE_ARN }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: aws-actions/configure-aws-credentials@v6
+        with: { role-to-assume: "${{ vars.AWS_DEPLOY_ROLE }}", aws-region: "${{ vars.AWS_REGION }}" }
+      - uses: aws-actions/amazon-ecr-login@v2
+      - name: Build
+        run: |
+          for s in identity gateway review; do
+            docker build -f deploy/docker/service.Dockerfile --build-arg "SERVICE=$s" -t "$ECR_REGISTRY/sanad/$s:$IMAGE_TAG" .
+          done
+          docker build -f deploy/docker/web.Dockerfile -t "$ECR_REGISTRY/sanad/web:$IMAGE_TAG" .
+      - name: Scan identity
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with: { image-ref: "${{ vars.ECR_REGISTRY }}/sanad/identity:${{ github.sha }}", severity: "CRITICAL,HIGH", ignore-unfixed: true, exit-code: "1" }
+      - name: Scan gateway
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with: { image-ref: "${{ vars.ECR_REGISTRY }}/sanad/gateway:${{ github.sha }}", severity: "CRITICAL,HIGH", ignore-unfixed: true, exit-code: "1" }
+      - name: Scan review
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with: { image-ref: "${{ vars.ECR_REGISTRY }}/sanad/review:${{ github.sha }}", severity: "CRITICAL,HIGH", ignore-unfixed: true, exit-code: "1" }
+      - name: Scan web
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with: { image-ref: "${{ vars.ECR_REGISTRY }}/sanad/web:${{ github.sha }}", severity: "CRITICAL,HIGH", ignore-unfixed: true, exit-code: "1" }
+      - name: Push
+        run: |
+          for s in identity gateway review web; do
+            # Tags cannot be overwritten, so a re-run skips images that are already there.
+            aws ecr describe-images --repository-name "sanad/$s" --image-ids "imageTag=$IMAGE_TAG" >/dev/null 2>&1 ||
+              docker push --quiet "$ECR_REGISTRY/sanad/$s:$IMAGE_TAG"
+          done
+      - name: Migrate and roll out
+        run: |
+          aws eks update-kubeconfig --name sanad
+          deploy/k8s/configure-aws.sh
+          deploy/k8s/apply.sh aws
+          host=$(kubectl -n sanad get ingress sanad -o jsonpath='{.status.loadBalancer.ingress[0].hostname}')
+          echo "Deployed to $host" >> "$GITHUB_STEP_SUMMARY"
