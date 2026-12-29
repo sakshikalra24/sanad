@@ -43,7 +43,13 @@ print(pathlib.Path("deploy/free/template.yaml").read_text().replace('"@@INGEST@@
 PY
   echo "Creating the AWS resources (about 5 minutes)..."
   aws cloudformation deploy --stack-name $stack --template-file "$template" --capabilities CAPABILITY_IAM \
-    --parameter-overrides "Commit=$commit" "Repository=$repository" "CloudFrontPrefixList=$list"
+    --parameter-overrides "Commit=$commit" "Repository=$repository" "CloudFrontPrefixList=$list" || {
+    echo "AWS could not create everything. The reason:"
+    aws cloudformation describe-stack-events --stack-name $stack --output text \
+      --query "StackEvents[?ResourceStatus=='CREATE_FAILED'].[LogicalResourceId,ResourceStatusReason]" || true
+    echo "Run '$0 down' to clean up before trying again."
+    exit 1
+  }
   local url; url=$(output Url)
   echo "Waiting for the server to build and start the app (usually 5 to 15 minutes)..."
   for _ in $(seq 120); do
@@ -61,7 +67,8 @@ PY
 down() {
   local bucket; bucket=$(output Bucket)
   echo "Deleting every Sanad resource, with its uploads and database..."
-  [ -z "$bucket" ] || aws s3 rm "s3://$bucket" --recursive --only-show-errors
+  # A start that failed has no outputs, which the CLI prints as "None", and no uploads either.
+  [ -z "$bucket" ] || [ "$bucket" = None ] || aws s3 rm "s3://$bucket" --recursive --only-show-errors
   aws cloudformation delete-stack --stack-name $stack
   aws cloudformation wait stack-delete-complete --stack-name $stack
   echo "Deleted. Nothing from Sanad is left running."
